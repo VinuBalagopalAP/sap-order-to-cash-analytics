@@ -1,0 +1,4 @@
+mandt,test_id,test_text,operation_flag,is_deleted,recordstamp
+100,0001,dummy row 1,L,False,2022-01-31 20:43:58.267019+00:00
+100,0002,dummy row 2,L,False,2022-01-31 20:43:58.267019+00:00
+100,0003,dummy row 3,L,False,2022-01-31 20:43:58.267019+00:00
