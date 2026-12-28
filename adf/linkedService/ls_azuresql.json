@@ -1,0 +1,19 @@
+{
+    "name": "ls_azuresql",
+    "properties": {
+        "annotations": [],
+        "type": "AzureSqlDatabase",
+        "typeProperties": {
+            "server": "sql-sdotc.database.windows.net",
+            "database": "sqldb-sdotc",
+            "encrypt": "mandatory",
+            "trustServerCertificate": false,
+            "authenticationType": "SQL",
+            "userName": "<sql-user>",
+            "password": {
+                "type": "SecureString",
+                "value": "<not exported: set in Azure>"
+            }
+        }
+    }
+}
