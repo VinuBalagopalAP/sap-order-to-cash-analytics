@@ -1,0 +1,12 @@
+{
+    "name": "ls_databricks",
+    "properties": {
+        "annotations": [],
+        "type": "AzureDatabricks",
+        "typeProperties": {
+            "domain": "https://adb-7405613317009151.11.azuredatabricks.net",
+            "authentication": "MSI",
+            "workspaceResourceId": "/subscriptions/<subscription-id>/resourceGroups/rg-SDOTC/providers/Microsoft.Databricks/workspaces/databricks-sdotc"
+        }
+    }
+}
