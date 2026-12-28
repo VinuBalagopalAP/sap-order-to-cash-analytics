@@ -7,7 +7,7 @@ As of 28 Dec 2026. Based on the code, documents and screenshots in this folder; 
 | Story | Status | Open |
 |---|---|---|
 | 1.1 Profile source files | Done | |
-| 1.2 Azure environment | Done | SQL tier not recorded |
+| 1.2 Azure environment | Done | SQL moved to Basic on 28 Dec; run the pipeline once to confirm |
 | 2.1 Landing and Bronze storage | Done | |
 | 2.2 Metadata-driven ingestion | Partly | New-table test. ADF now runs the Bronze notebooks (19 of 19, published 28 Dec) |
 | 2.3 Reruns and incremental loads | Done | BA to confirm files are complete extracts |
@@ -32,4 +32,5 @@ Then: send the [BA questions](ba_questions.md), and start currency conversion (B
 | BRD 9, daily run | No trigger; `02_silver_tables` stops when row counts differ from the 24 Dec load |
 | Incremental load | If complete extracts drop old row versions, later loads are refused as having fewer rows |
 | SCD Type 2 (BR-05, BR-06) | Silver keeps only the latest version, so Gold dimensions must be merged into, not rebuilt |
+| Azure SQL size | Basic allows 2 GB. Check the size of Gold before loading it ([how to change the tier](setup/azure_setup.md#sql-tier-general-purpose-to-basic-28-dec-2026)) |
 | Design | The Data Architecture Document has not been received |
