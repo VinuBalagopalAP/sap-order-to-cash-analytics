@@ -1,0 +1,182 @@
+JIRA EPICS - SD Order-to-Cash Analytics Platform
+
+
+PROJECT SUMMARY
+Build an analytics platform from replicated SAP ECC sales data (14 BRD tables, 12 available). Files are loaded with Azure Data Factory, cleaned and converted to USD in Databricks, served from Azure SQL Database, and reported in Power BI. It covers sales orders, deliveries, billing and the order-to-cash chain.
+
+ASSUMPTIONS (to be confirmed by the BA)
+  - Client 100 is used, kept as a setting.
+  - Group currency is USD, exchange rate type is M.
+  - JPY amounts are multiplied by 100.
+  - Net sales = invoices + debit memos - credit memos, without cancelled or intercompany documents.
+  - Only standard orders count as sales.
+  - KNVV and MVKE fields stay empty until the files arrive.
+  - A Silver (cleaned) layer sits between Bronze and Gold.
+
+
+------------------------------------------------------------
+EPIC 1: Project Setup and Discovery
+Priority: Must
+BRD: Sections 5, 8, 10
+Depends on: None
+Description: Confirm the data and open questions, and set up the Azure environment.
+Tasks:
+  - [Done] Check which BRD tables and columns are present
+  - [Done] Profile the data and record the findings
+  - Ask the BA for KNVV and MVKE
+  - Confirm with the BA which SAP client to use
+  - Raise the other open questions with the BA
+  - Get the Data Architecture Document
+  - Set up storage, Data Factory, Databricks and Azure SQL Database
+Acceptance criteria:
+  - All Azure services are created and accessible
+  - Open questions are sent to the BA and answers or assumptions are recorded
+
+
+EPIC 2: Data Ingestion (Bronze)
+Priority: Must
+BRD: Section 9
+Depends on: Epic 1
+Description: Load the 12 available SAP files into Bronze, for full and incremental loads.
+Tasks:
+  - Create the landing and Bronze folders
+  - Create a control table listing the files and their keys, ready for KNVV and MVKE
+  - Build a metadata-driven ADF pipeline for the full load
+  - Add incremental loading using recordstamp
+  - Log row counts and load status
+Acceptance criteria:
+  - All 12 tables load and Bronze row counts match the source files
+  - A re-run does not create duplicate data
+  - A new table can be added through the control table only
+
+
+EPIC 3: Data Cleansing and Standardisation (Silver)
+Priority: Must
+BRD: Section 8
+Depends on: Epic 2
+Description: Keep the correct version of each record for the chosen client and standardise keys and dates.
+Tasks:
+  - Filter every table by client
+  - Remove identical duplicate rows and log them
+  - Keep the latest version of each business key
+  - Then drop keys whose latest version is a delete
+  - Keep leading zeros in SAP keys
+  - Store blank dates as NULL and convert SAP date formats
+Acceptance criteria:
+  - Business keys are unique in every Silver table
+  - No deleted records and no other clients remain
+
+
+EPIC 4: Currency Conversion
+Priority: Must (blocking)
+BRD: BR-07
+Depends on: Epic 3
+Description: Convert all monetary amounts to USD.
+Tasks:
+  - Convert the inverted SAP rate date
+  - Find the latest type M rate on or before the transaction date
+  - Handle indirect quotes, ratios and the JPY factor
+  - Send missing rates to the exception table
+  - Keep original amount, currency, rate, rate date and USD amount
+Acceptance criteria:
+  - CAD, EUR and JPY amounts convert correctly on checked samples
+  - No missing rate is defaulted to 1
+
+
+EPIC 5: Dimensions
+Priority: Must
+BRD: BR-05, BR-06, BR-08
+Depends on: Epics 3 and 4
+Description: Build the reporting dimensions.
+Tasks:
+  - Build the customer dimension from KNA1 (SCD2)
+  - Build the material dimension from MARA and English MAKT text (SCD2)
+  - Build the sales organization dimension from VBAK
+  - Build the date and currency rate dimensions
+  - Add Unknown members
+  - Add KNVV and MVKE attributes when the files arrive
+Acceptance criteria:
+  - Every fact row finds a member in each dimension, or Unknown
+  - A test change creates a new SCD2 row and closes the old one
+  - Missing fields are empty and labelled, not invented
+
+
+EPIC 6: Sales, Delivery and Billing Facts
+Priority: Must
+BRD: BR-01, BR-02, BR-03
+Depends on: Epics 4 and 5
+Description: Build the three item-level fact tables.
+Tasks:
+  - Build the sales order fact with order type and rejection flag
+  - Build the delivery fact with lead time and on-time flag
+  - Flag deliveries issued before the order date
+  - Build the billing fact with document type, cancellation flag and sign
+Acceptance criteria:
+  - Each fact has one row per document line
+  - Credit memos reduce net sales and cancelled invoices are excluded
+
+
+EPIC 7: Order-to-Cash Chain
+Priority: Must
+BRD: BR-04
+Depends on: Epic 6
+Description: Trace each order line to its deliveries and invoices.
+Tasks:
+  - Link orders to deliveries, and deliveries to billing
+  - Include billing that refers directly to an order
+  - Keep one-to-many links and exclude duplicate indirect VBFA links
+  - Compare VBFA links with VGBEL/VGPOS links
+  - Derive open order value and unbilled delivery value
+Acceptance criteria:
+  - Orders with no, partial and multiple deliveries or invoices show correctly
+  - Totals match the three source facts, with no double counting
+
+
+EPIC 8: Data Quality and Reconciliation
+Priority: Must
+BRD: Section 8
+Depends on: Epic 3 (runs alongside Epics 3 to 7)
+Description: Check references, log exceptions and reconcile the layers.
+Tasks:
+  - Create the exception table
+  - Log orphan items, customers and materials
+  - Check key uniqueness
+  - Reconcile Bronze and Gold row counts and sum of NETWR
+Acceptance criteria:
+  - Every variance is reported or explained by a listed exclusion
+
+
+EPIC 9: Serving and Power BI
+Priority: Must
+BRD: BR-08
+Depends on: Epics 7 and 8
+Description: Load the Gold tables into Azure SQL Database and build the semantic model.
+Tasks:
+  - Design and create the Azure SQL tables
+  - Load the Gold tables
+  - Build the Power BI model and relationships
+  - Create the required measures
+Acceptance criteria:
+  - The four business questions in the BRD can be answered without SQL
+  - All totals across currencies are in USD
+
+
+EPIC 10: Automation and Handover
+Priority: Must
+BRD: Section 9
+Depends on: Epic 9
+Description: Schedule daily runs, test end to end and complete the documentation.
+Tasks:
+  - Schedule the daily pipeline
+  - Test that re-runs do not create duplicates
+  - Run an end-to-end test
+  - Document assumptions and run steps
+  - Hand over to analysts and the reviewer
+Acceptance criteria:
+  - The pipeline runs daily from ingestion to Azure SQL without manual steps
+
+
+------------------------------------------------------------
+SUGGESTED ORDER
+1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 9 -> 10.
+Add Epic 8 checks as each table is built.
