@@ -6,6 +6,7 @@
 # MAGIC - Removes exact duplicates, then keeps the latest version of each order (`mandt` + `vbeln`, by `recordstamp`)
 # MAGIC - Then removes orders whose latest version is a delete
 # MAGIC - Converts dates, amounts, and timestamps from text
+# MAGIC - Stops before writing if an amount or timestamp cannot be converted, or `recordstamp` is blank
 # MAGIC - Blank and invalid dates become NULL; invalid ones are logged in `silver.invalid_dates`
 # MAGIC - Logs every removed row in `silver.cleansing_log`
 # MAGIC
@@ -66,6 +67,11 @@ display(spark.createDataFrame(
 blocking = [c for c, n in failed.items() if n and types[c] != "DATE"]
 if blocking:
     raise ValueError(f"Cannot convert: {', '.join(blocking)}. Nothing was written.")
+
+# Without a recordstamp the latest version of an order cannot be chosen
+blank_stamps = bronze.where("coalesce(trim(recordstamp), '') = ''").count()
+if blank_stamps:
+    raise ValueError(f"{blank_stamps} row(s) have a blank recordstamp. Nothing was written.")
 
 # COMMAND ----------
 
