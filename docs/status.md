@@ -1,6 +1,6 @@
 # Project status
 
-As of 28 Dec 2026. Based on the code, documents and screenshots in this folder; the live Azure resources were not checked.
+As of 31 Dec 2026. Based on the code, documents and screenshots in this folder; the live Azure resources were not checked.
 
 ## Progress against Jira
 
@@ -13,7 +13,10 @@ As of 28 Dec 2026. Based on the code, documents and screenshots in this folder; 
 | 2.3 Reruns and incremental loads | Done | BA to confirm files are complete extracts |
 | 3.1 Identifiers, client, dates | Done | BA to confirm client 100 |
 | 3.2, 3.3 Duplicates, deletes, Silver | Mostly done | Orphan logging |
-| Epics 4 to 10 | Not started | |
+| 4.1 Decode & profile exchange rates | Done | Run 31 Dec 2026: `silver.tcurx` (64), `silver.exchange_rates` (11,901) |
+| 4.2 Reusable `convert_to_usd()` & DQ table | Done | Run 31 Dec 2026: `quality.dq_exceptions` created; self-tests passed |
+| 4.3 Convert SD amounts to USD | Done | Run 31 Dec 2026: all 6 `*_usd` tables reconciled `OK`; 0 missing rates |
+| Epics 5 to 10 | Not started | |
 
 The Jira board export of 23 Dec is older than this and needs updating.
 
@@ -21,7 +24,7 @@ The Jira board export of 23 Dec is older than this and needs updating.
 
 To finish story 2.2: run the [new-table test](../tests/new_table_test/README.md). The files are ready; it has not been run.
 
-Then: send the [BA questions](ba_questions.md), and start currency conversion (BR-07, blocking).
+Then: send the [BA questions](ba_questions.md), and build the dimensions (Epic 5).
 
 ## Known gaps
 

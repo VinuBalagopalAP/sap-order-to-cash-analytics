@@ -1,6 +1,6 @@
 # Databricks setup and build log
 
-Connects Databricks to the Bronze files, adds safe reruns and incremental loads, and builds the Silver layer. Work done on 27 and 28 Dec 2026; covers parts of Epics 1 to 3 in [`jira_epics.txt`](../requirements/jira_epics.txt).
+Connects Databricks to the Bronze files, adds safe reruns and incremental loads, builds the Silver layer and converts amounts to USD. Work done on 27, 28 and 31 Dec 2026; covers parts of Epics 1 to 4 in [`jira_epics.txt`](../requirements/jira_epics.txt).
 
 > **Changed 28 Dec 2026:** `00_bronze_tables` and `00b_bronze_incremental` now take their table list from a `tables` parameter, and `00_bronze_tables` no longer compares fixed row counts. ADF passes the list and runs both notebooks since the same day; see [ADF connection](#adf-connection).
 
@@ -17,9 +17,10 @@ Connects Databricks to the Bronze files, adds safe reruns and incremental loads,
 | Incremental load into `bronze_delta` | Run twice in Databricks, 19 of 19 succeeded; the second run added 0 rows to the 15 incremental tables | [Section 7](#incremental-load) |
 | Bronze notebooks with the `tables` parameter | Run from ADF, 19 of 19 succeeded; published | [Section 7](#adf-connection) |
 | Silver reading from `bronze_delta` | Done, all 12 tables match in Databricks | [Section 7](#incremental-load) |
-| Gold, Azure SQL serving, Power BI | Not started | |
+| Currency conversion to USD | Done for client 100, 6 tables reconciled, 0 exceptions | [Section 8](#8-currency-conversion-epic-4) |
+| Gold dimensions and facts, Azure SQL serving, Power BI | Not started | |
 
-**Run order:** ADF `pl_ingest_sap_bronze` (which also runs `00_bronze_tables` and `00b_bronze_incremental`), then `01_silver_vbak` and `02_silver_tables` by hand. `00_bronze_tables` only matters when a table is added, but is safe to run every time.
+**Run order:** ADF `pl_ingest_sap_bronze` (which also runs `00_bronze_tables` and `00b_bronze_incremental`), then `01_silver_vbak`, `02_silver_tables`, `04_1_decode_currency_rates` and `04_3_convert_sd_amounts_usd` by hand. `04_3` loads `04_2_currency_conversion_utils` itself. `00_bronze_tables` only matters when a table is added, but is safe to run every time.
 
 **Awaiting the BA:** Silver keeps SAP client 100 only, which is our proposal. See [the client filter](#client-filter).
 
@@ -311,6 +312,54 @@ Any other tool that calls the Databricks API from outside, such as Power BI, may
 
 **Not tested yet:** adding a new table through the control table only.
 
+## 8. Currency conversion (Epic 4)
+
+Run in Databricks on 31 Dec 2026, on Serverless, for client 100, rate type `M` and target currency USD. The notebooks were imported into the `gold` workspace folder. Exports with full results are in [notebook runs](../notebook_runs/README.md). ![](../screenshots/databricks/55-rates-notebook-imported.png)
+
+### Decode the rates (Jira 4.1)
+
+[`04_1_decode_currency_rates`](../../databricks/gold/04_1_decode_currency_rates.py), run between 10:39 and 10:47.
+
+- **Step 1, decimals:** `silver.tcurx` written with 64 rows. Currencies with 0 decimals get a factor of 100. ![](../screenshots/databricks/56-rates-step1-tcurx-code.png) ![](../screenshots/databricks/57-rates-step1-tcurx-64-rows.png)
+- **Step 2, rates:** `silver.exchange_rates` written with 11,901 rows, the same count as `silver.tcurr`. ![](../screenshots/databricks/58-rates-step2-decode-code.png) ![](../screenshots/databricks/59-rates-step2-exchange-rates-11901.png)
+- **Step 3, type M rates to USD:** 56 rows. CAD has an indirect rate from 2001-01-01 (-1.49600) and a direct one from 2022-01-01 (0.79358). ![](../screenshots/databricks/60-rates-step3-m-to-usd-rates.png)
+- **Step 4, coverage:** 24 rows, one per table and currency. All are CAD, EUR, JPY or USD, with 0 blank dates and 0 missing rates. ![](../screenshots/databricks/61-rates-step4-coverage-code.png) ![](../screenshots/databricks/62-rates-step4-currency-coverage.png)
+
+### `convert_to_usd()` and its tests (Jira 4.2)
+
+[`04_2_currency_conversion_utils`](../../databricks/gold/04_2_currency_conversion_utils.py), run at 10:54. It holds the shared function and creates `quality.dq_exceptions`. ![](../screenshots/databricks/63-convert-to-usd-overview.png) ![](../screenshots/databricks/64-convert-to-usd-function.png)
+
+All 7 test cases passed: ![](../screenshots/databricks/65-convert-to-usd-test-cases.png) ![](../screenshots/databricks/66-convert-to-usd-tests-passed.png)
+
+| Test | Amount | Multiplier | Rate used |
+|---|---|---|---|
+| CAD, 2022 | 100.00 | 1 | 0.79358 |
+| CAD, 2010 (indirect rate) | 100.00 | 1 | 0.6684491979 |
+| EUR | 100.00 | 1 | 1.10848 |
+| JPY | 10.00 | 100 | 0.00841 |
+| Unknown currency `XXX` | 500.00 | none | none; logged, not set to 1 |
+| Blank amount, EUR | blank | 1 | 1.10848; USD amount stays blank |
+| USD | 100.00 | 1 | 1 |
+
+### Convert the SD tables (Jira 4.3)
+
+[`04_3_convert_sd_amounts_usd`](../../databricks/gold/04_3_convert_sd_amounts_usd.py), run at 10:58. It loads `04_2` with the tests off, then converts six Silver tables. ![](../screenshots/databricks/67-sd-amounts-overview.png) ![](../screenshots/databricks/68-sd-amounts-imports-utils.png) ![](../screenshots/databricks/69-sd-amounts-helpers.png) ![](../screenshots/databricks/70-sd-amounts-table-settings.png)
+
+Row counts and `sum(NETWR)` in the original currencies match before and after for all six: ![](../screenshots/databricks/71-sd-amounts-6-tables-ok.png) ![](../screenshots/databricks/72-sd-amounts-reconciliation-code.png) ![](../screenshots/databricks/73-sd-amounts-reconciliation-result.png)
+
+| Source | New table in `silver` | Rows | `sum(NETWR)`, mixed currencies | Total in USD | Blank amounts |
+|---|---|---|---|---|---|
+| `vbak` | `sales_order_headers_usd` | 7,554 | 15,803,945.92 | 15,470,327.72 | 237 |
+| `vbap` | `sales_order_items_usd` | 7,684 | 15,803,945.92 | 15,470,327.63 | 248 |
+| `likp` | `delivery_headers_usd` | 5,922 | 5,858,922.14 | 5,731,859.28 | 1,169 |
+| `lips` | `delivery_items_usd` | 6,018 | 5,858,922.14 | 5,731,859.27 | 1,243 |
+| `vbrk` | `billing_headers_usd` | 6,430 | 12,419,346.19 | 12,051,539.21 | 7 |
+| `vbrp` | `billing_items_usd` | 6,538 | 12,419,346.19 | 12,051,539.14 | 7 |
+
+The mixed-currency sums only prove that nothing was lost. The USD totals come from the [exported notebook](../notebook_runs/2026-12-31_currency_conversion/04_3_convert_sd_amounts_usd.ipynb) and are not net sales: they include every document type, and cancelled documents. Header and item totals differ by up to 0.09 USD because each row is rounded.
+
+0 currency exceptions were logged, so no rate, currency or date was missing. ![](../screenshots/databricks/74-sd-amounts-0-exceptions.png)
+
 ## Problems met
 
 | Problem | Cause | Fix |
@@ -331,6 +380,7 @@ Any other tool that calls the Databricks API from outside, such as Power BI, may
 1. Test adding a new table through the control table (Jira 2.2); see [status](../status.md#next-steps).
 2. Confirm that SAP files are always complete extracts (Jira 2.3, SOTCAP-18).
 3. Get the BA to confirm client 100 (Jira 3.1, SOTCAP-19).
-4. Continue with currency conversion (Epic 4).
+4. Get the BA to confirm that JPY amounts are multiplied by 100 (Epic 4).
+5. Build the dimensions (Epic 5).
 
 Questions for the BA are in [ba_questions.md](../ba_questions.md).
